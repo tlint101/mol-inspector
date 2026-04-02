@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "mol-inspector"
-version = "0.0.1"
+version = "0.0.2"
 description = "Inspect Molecular ML Models Using SHAP"
 authors = ["Tony Eight Lin <tonyelin@tmu.edu.tw>"]
 license = "MIT"
@@ -9,16 +9,21 @@ repository = "https://github.com/tlint101/mol-inspector.git"
 packages = [{ include = "mol_inspector" }]
 
 [tool.poetry.dependencies]
-python = ">= 3.10"
-notebook = "7.0.6"
-ipywidgets = ">=8.1.7"
+python = ">= 3.11"
 shap = ">=0.47.2"
 keras = ">=3.0.0"
-xgboost = ">=3.0.0"
+xgboost = ">=3.2.0"
 torch = ">=2.7.0"
 seaborn = ">=0.13.0"
 rdkit = ">=2024.3.2"
+scikit-learn = "^1.8.0"
 
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "ipywidgets (>=8.1.8,<9.0.0)",
+    "notebook (>=7.5.5,<8.0.0)"
+]
