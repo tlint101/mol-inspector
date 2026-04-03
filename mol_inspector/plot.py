@@ -77,12 +77,13 @@ class Plots:
             plt.savefig(savefig, dpi=300)
         plt.close()
 
-    def bar(self, test_idx: int = None, max_display: int = 10, color: Union[str, list[str]] = "lightcoral",
-            label: bool = True, figsize: tuple = (8, 8), savefig: str = None, **kwargs):
+    def bar(self, mol_idx: int = None, max_display: int = 10,
+            color: Union[str, list[str]] = ["lightcoral", "cadetblue"], label: bool = True, figsize: tuple = (8, 8),
+            savefig: str = None, **kwargs):
         """
         Generate a bar plot of the mean SHAP values for the models. Data will be argued from largest to lowest, with
         the top 10 features shown by default.
-        :param test_idx: int
+        :param mol_idx: int
             The index to view SHAP values for a specific query from the test set.
         :param max_display: int
             Set the number of features to be shown on the plot.
@@ -104,8 +105,8 @@ class Plots:
         plt.grid(False)
 
         # process dataset and plot
-        if test_idx is not None:
-            combined, feat_order = self._process_shap_values(shap_type="value", index=test_idx)
+        if mol_idx is not None:
+            combined, feat_order = self._process_shap_values(shap_type="value", index=mol_idx)
             # get top features
             top_features = feat_order[:max_display]
             combined = combined[combined["Feature"].isin(top_features)].copy()
@@ -113,7 +114,8 @@ class Plots:
             combined["Feature"] = pd.Categorical(combined["Feature"], categories=top_features, ordered=True)
             plot_data = combined.sort_values("Feature")
             # overwrite str color param
-            color = ["lightcoral", "cadetblue"]
+            if not isinstance(color, list) or len(color) < 2:
+                raise ValueError("Must provide a list of colors or a list of two colors!")
             # assign colors to negative/positive values
             palette = [color[0] if v < 0 else color[1] for v in plot_data[plot_data.columns[1]]]
             # plot
@@ -121,11 +123,11 @@ class Plots:
                              palette=palette, **kwargs)
             plt.axvline(0.0, color='gray', linewidth=1, linestyle='--')  # line
         else:
-            combined = self._process_shap_values(shap_type="mean")
-            plot_data = combined.head(max_display)
-            # plot
-            ax = sns.barplot(data=plot_data, x=plot_data.columns[1], y=plot_data.columns[0], color=color,
-                             **kwargs)
+                combined = self._process_shap_values(shap_type="mean")
+                plot_data = combined.head(max_display)
+                # plot
+                ax = sns.barplot(data=plot_data, x=plot_data.columns[1], y=plot_data.columns[0], color=color[0],
+                                 **kwargs)
 
         # add label to bar
         label_list = []
@@ -137,8 +139,7 @@ class Plots:
                 offset = 0.0001 * (1 if value >= 0 else -1)  # small shift
                 ha_alignment = 'left' if value >= 0 else 'right'
                 # set text
-                ax.text(value + offset, i, plot_label,
-                        va='center', ha=ha_alignment, fontsize=12)
+                ax.text(value + offset, i, plot_label, va='center', ha=ha_alignment)
                 label_list.append(plot_label)
 
             # increase plot boarder
@@ -419,7 +420,7 @@ class MolInspector:
         # generate image
         if format.lower() == 'png':
             # generate png image
-            img = Draw.MolToImage(mol, highlightAtoms=all_match_atoms, highlightBonds=all_match_bonds, size=(400, 400),
+            img = Draw.MolToImage(mol, highlightAtoms=all_match_atoms, highlightBonds=all_match_bonds, size=size,
                                   options=opts)
             if savepath:
                 img.save(savepath)
