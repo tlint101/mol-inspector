@@ -7,8 +7,11 @@ import pandas as pd
 import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
+from IPython.display import SVG
 from typing import Union, Optional
+import matplotlib.colors as mcolors
 from rdkit import Chem
+from rdkit.Chem.Draw import rdMolDraw2D
 from rdkit.Chem import AllChem, Draw, rdMolDescriptors, rdFingerprintGenerator
 
 
@@ -300,27 +303,8 @@ class MolInspector:
             Keyword arguments for molecular fingerprints.
         :return:
         """
-        # Convert specific_bit to a list if it's not already a list
-        if bit_id is None:
-            raise ValueError("Need a bit query for molecular fingerprint!")
-        elif not isinstance(bit_id, list):
-            bit_id = [bit_id]
-        elif isinstance(bit_id, list):
-            pass
-        else:
-            raise ValueError("Maybe an issue with the bit_id?")
-
-        if smi is None:
-            smi = self.smi
-            bit_info = self.bit_info
-            mol = Chem.MolFromSmiles(smi)
-        elif smi is None and self.smi is None:
-            raise ValueError("Cannot find molecule 'smi' string!")
-        else:
-            mol = Chem.MolFromSmiles(smi)
-            # get fp_dict for smi
-            bit_info = _generate_fp_dict(smi=smi, fp_type=self.fp_type, n_bits=self.n_bits, radius=self.radius,
-                                         max_path=self.max_path, chirality=self.chirality, **kwargs)
+        # pull bit information
+        bit_id, bit_info, mol = self._check_smi_and_bit_id(smi, bit_id, **kwargs)
 
         # draw fingerprint bit. The tuple contains molecule, bit query, and bit information.
         try:
@@ -345,6 +329,146 @@ class MolInspector:
 
         return fig
 
+    def highlight_bit(self, smi: Optional[str] = None, bit_id: Union[int, list] = None, format: str = 'png',
+                      color: str = 'yellowgreen', size: tuple = (300, 300), savepath: str = None, **kwargs):
+        """
+        Draw query molecule and highlight the corresponding fingerprint bit.
+        :param smi: Optional[str]
+            Query molecule smiles string. If None is given, it will default to the smiles used in class initialization.
+        :param bit_id: Union[str, list]
+            Query bit id to highlight.
+        :param format: str
+            Set the image format.
+        :param color: str
+            Set highlight color.
+        :param size: tuple
+            Set the figure size.
+        :param savepath: str
+            Set the filepath for the image.
+        :param kwargs:
+            Additional keyword arguments for generating fingerprint.
+        :return:
+        """
+        # pull bit information
+        bit_id, bit_info, mol = self._check_smi_and_bit_id(smi, bit_id, **kwargs)
+
+        # extract atoms and bonds
+        all_match_atoms = set()
+        all_match_bonds = set()
+
+        # identify matching bit IDs
+        for bit in bit_id:
+            if bit not in bit_info:  # skip if bit query not found
+                warnings.warn(f"Bit {bit} is not present in this molecule.")
+                continue
+
+            # container for current bit query
+            current_hit_atoms = set()
+            current_hit_bonds = set()
+
+            # extract atoms and bonds for bit query
+            for center_atom, bit_radius in bit_info[bit]:
+                if bit_radius == 0:
+                    current_hit_atoms.add(center_atom)
+                    continue
+
+                env_bonds = Chem.FindAtomEnvironmentOfRadiusN(mol, bit_radius, center_atom)
+                current_hit_bonds.update(env_bonds)
+
+                for bond_idx in env_bonds:
+                    bond = mol.GetBondWithIdx(bond_idx)
+                    current_hit_atoms.add(bond.GetBeginAtomIdx())
+                    current_hit_atoms.add(bond.GetEndAtomIdx())
+
+            # combine results
+            all_match_atoms.update(current_hit_atoms)
+            all_match_bonds.update(current_hit_bonds)
+
+        # --- draw molecule ---
+        if not all_match_atoms:
+            print("No bits were found or highlighted. Returning original molecule.")
+            return Draw.MolToImage(mol, size=size)
+
+        # set draw style
+        color = _convert_colors_to_rgba([color])[0]
+        kwargs.setdefault("continuousHighlight", False)
+        kwargs.setdefault("circleAtoms", False)
+        kwargs.setdefault("highlightColour", color)
+        kwargs.setdefault("highlightBondWidthMultiplier", 15)  # increase highlight lines
+
+        # create option and apply draw style
+        opts = Draw.MolDrawOptions()
+        for key, value in kwargs.items():
+            if hasattr(opts, key):
+                setattr(opts, key, value)
+            # else:
+            #     print(f"Bit '{key}' is not a valid MolDrawOption and was ignored.")
+
+        # check image type and savepath
+        if savepath is not None:
+            import os
+            file_extension = os.path.splitext(savepath)[1].lower()
+            if format.lower() == 'png':
+                if file_extension != '.png':
+                    raise ValueError(f"Image format is PNG and savepath does not match! {savepath}")
+            elif format.lower() == 'svg':
+                raise ValueError(f"Image format is SVG and savepath does not match! {savepath}")
+            else:
+                raise ValueError(f"Image must be 'png' or 'svg' format!")
+
+        # generate image
+        if format.lower() == 'png':
+            # generate png image
+            img = Draw.MolToImage(mol, highlightAtoms=all_match_atoms, highlightBonds=all_match_bonds, size=(400, 400),
+                                  options=opts)
+            if savepath:
+                img.save(savepath)
+            return img
+
+        elif format.lower() == 'svg':
+            # generate svg image
+            drawer = rdMolDraw2D.MolDraw2DSVG(400, 400)
+            drawer.SetDrawOptions(opts)
+            drawer.DrawMolecule(mol, highlightAtoms=all_match_atoms, highlightBonds=all_match_bonds)
+            drawer.FinishDrawing()
+            img = drawer.GetDrawingText()
+            if savepath:
+                with open(savepath, 'w') as f:
+                    f.write(img)
+            return img
+
+        else:
+            print("Error: Format must be 'svg' or 'png'.")
+            return None
+
+    def _check_smi_and_bit_id(self, smi: str = None, bit_id: Union[int, list] = None, **kwargs):
+        """Support function to check input smi and generate bit_info"""
+        # Convert specific_bit to a list if it's not already a list
+        if bit_id is None:
+            raise ValueError("Need a bit query for molecular fingerprint!")
+        elif not isinstance(bit_id, list):
+            bit_id = [bit_id]
+        elif isinstance(bit_id, list):
+            pass
+        else:
+            raise ValueError("Maybe an issue with the bit_id?")
+
+        if smi is None:
+            smi = self.smi
+            bit_info = self.bit_info
+            mol = Chem.MolFromSmiles(smi)
+        elif smi is None and self.smi is None:
+            raise ValueError("Cannot find molecule 'smi' string!")
+        else:
+            mol = Chem.MolFromSmiles(smi)
+            # get fp_dict for smi, collect params before using method
+            all_params = {'smi': smi, 'fp_type': self.fp_type, 'n_bits': self.n_bits, 'radius': self.radius,
+                          'max_path': self.max_path, 'chirality': self.chirality, **kwargs}
+            bit_info = _generate_fp_dict(**all_params)
+            # reset bit_info for render_bit()
+            self.bit_info = bit_info
+        return bit_id, bit_info, mol
+
     def render_bit(self):
         """An interactive method to render query fingerprint bits. Only works in Jupyter Notebooks"""
         from ipywidgets import widgets
@@ -360,103 +484,6 @@ class MolInspector:
             return self.visualize_fp(bit_id=bit_query)
 
         widgets.interact(draw_bit, index=dropdown)
-
-    # def highlight_bit(self, smi, bit_id, radius=2, fpSize=1024, format='svg', color='blue', **kwargs):
-    #
-    #     """
-    #     Highlights a specific Morgan fingerprint bit on a full molecule
-    #     and returns an image object that renders directly in Jupyter.
-    #
-    #     Args:
-    #         smiles (str): The SMILES string of the molecule.
-    #         bit_id (int): The ID of the fingerprint bit to highlight.
-    #         radius (int): Morgan fingerprint radius (default 2).
-    #         fpSize (int): Fingerprint vector size (default 1024).
-    #         format (str): 'svg' or 'png'.
-    #         **kwargs: Additional styling options for rdkit.Chem.Draw.MolDrawOptions
-    #
-    #     Returns:
-    #         IPython.display.SVG or PIL.Image: The image object.
-    #     """
-    #     # 1. Setup the molecule
-    #     mol = Chem.MolFromSmiles(smi)
-    #     if not mol:
-    #         print("Error: Could not parse SMILES.")
-    #         return None
-    #
-    #     # get fp_dict
-    #     bit_info = _generate_fp_dict(smi=smi, fp_type=fp_type, n_bits=n_bits, radius=radius, max_path=max_path,
-    #                                  chirality=chirality, **kwargs)
-    #
-    #     # 3. Check if bit exists
-    #     if bit_id not in bit_info:
-    #         print(f"Warning: Bit {bit_id} is not present in this molecule.")
-    #         return None
-    #
-    #     # 4. Extract atoms and bonds to highlight
-    #     hit_atoms = set()
-    #     hit_bonds = set()
-    #
-    #     for center_atom, bit_radius in bit_info[bit_id]:
-    #         if bit_radius == 0:
-    #             hit_atoms.add(center_atom)
-    #             continue
-    #
-    #         env_bonds = Chem.FindAtomEnvironmentOfRadiusN(mol, bit_radius, center_atom)
-    #         hit_bonds.update(env_bonds)
-    #
-    #         for bond_idx in env_bonds:
-    #             bond = mol.GetBondWithIdx(bond_idx)
-    #             hit_atoms.add(bond.GetBeginAtomIdx())
-    #             hit_atoms.add(bond.GetEndAtomIdx())
-    #
-    #     hit_atoms = list(hit_atoms)
-    #     hit_bonds = list(hit_bonds)
-    #
-    #     color = _convert_colors_to_rgba([color])[0]
-    #     print(color)
-    #
-    #     # --- SETUP CUSTOM STYLES ---
-    #     # Apply your preferred defaults, but allow kwargs to override them if passed
-    #     # kwargs["continuousHighlight"] = kwargs.get("continuousHighlight", False)
-    #     # kwargs["circleAtoms"] = kwargs.get("circleAtoms", False)
-    #     # kwargs["highlightColour"] = kwargs.get("highlightColour", color)
-    #     kwargs.setdefault("continuousHighlight", False)
-    #     kwargs.setdefault("circleAtoms", False)
-    #     # todo add color as param
-    #     kwargs.setdefault("highlightColour", color)  # Light blue color
-    #     kwargs.setdefault("highlightBondWidthMultiplier", 13)  # Thicker highlight lines
-    #
-    #     # Create the options object and dynamically apply all kwargs
-    #     opts = Draw.MolDrawOptions()
-    #     for key, value in kwargs.items():
-    #         if hasattr(opts, key):
-    #             setattr(opts, key, value)
-    #         else:
-    #             print(f"Notice: '{key}' is not a valid MolDrawOption and was ignored.")
-    #
-    #     # 5. Generate and return the requested image format
-    #     if format.lower() == 'png':
-    #         # MolToImage accepts a generic 'options' argument
-    #         return Draw.MolToImage(
-    #             mol,
-    #             highlightAtoms=hit_atoms,
-    #             highlightBonds=hit_bonds,
-    #             size=(400, 400),
-    #             options=opts
-    #         )
-    #
-    #     elif format.lower() == 'svg':
-    #         # Apply the options directly to the drawer
-    #         drawer = rdMolDraw2D.MolDraw2DSVG(400, 400)
-    #         drawer.SetDrawOptions(opts)
-    #         drawer.DrawMolecule(mol, highlightAtoms=hit_atoms, highlightBonds=hit_bonds)
-    #         drawer.FinishDrawing()
-    #         return SVG(drawer.GetDrawingText())
-    #
-    #     else:
-    #         print("Error: Format must be 'svg' or 'png'.")
-    #         return None
 
     # def structure_heatmap_shap(  # pylint: disable=too-many-locals
     #         explanation: SHAPFeatureAndAtomExplanation,
