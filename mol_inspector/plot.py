@@ -2,11 +2,12 @@
 plot methods
 """
 
+import warnings
 import pandas as pd
 import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
-from typing import Union
+from typing import Union, Optional
 from rdkit import Chem
 from rdkit.Chem import AllChem, Draw, rdMolDescriptors, rdFingerprintGenerator
 
@@ -275,37 +276,67 @@ class MolInspector:
                  max_path: int = 7, chirality: bool = False, **kwargs):
         self.smi = smi
         self.fp_type = fp_type
-        self.bit_info = self._generate_fp(smi=smi, fp_type=fp_type, n_bits=n_bits, radius=radius, max_path=max_path,
-                                          chirality=chirality, **kwargs)
+        self.n_bits = n_bits
+        self.radius = radius
+        self.max_path = max_path
+        self.chirality = chirality
 
-    def visualize_fp(self, bit_query, n_mols=3):
+        # generate fp_dict for init smi
+        if smi:
+            self.bit_info = _generate_fp_dict(smi=self.smi, fp_type=self.fp_type, n_bits=self.n_bits,
+                                              radius=self.radius, max_path=self.max_path, chirality=self.chirality,
+                                              **kwargs)
+
+    def visualize_fp(self, smi: Optional[str] = None, bit_id: Union[str, list] = None, n_cols: int = 3, **kwargs):
+        """
+        Draw specific bit_id for a given molecule.
+        :param smi: Optional[str]
+            Query molecule smiles. If None is given, it will default to the smiles used in class initialization.
+        :param bit_id: Union[str, list]
+            Render a specific bit id for a given molecule.
+        :param n_cols: int
+            The number of columns when visualizing the bits.
+        :param kwargs:
+            Keyword arguments for molecular fingerprints.
+        :return:
+        """
         # Convert specific_bit to a list if it's not already a list
-        if bit_query is None:
+        if bit_id is None:
             raise ValueError("Need a bit query for molecular fingerprint!")
-        elif not isinstance(bit_query, list):
-            bit_query = [bit_query]
-        elif isinstance(bit_query, list):
+        elif not isinstance(bit_id, list):
+            bit_id = [bit_id]
+        elif isinstance(bit_id, list):
             pass
         else:
-            raise ValueError("Maybe an issue with the bit_query?")
+            raise ValueError("Maybe an issue with the bit_id?")
 
-        mol = Chem.MolFromSmiles(self.smi)
+        if smi is None:
+            smi = self.smi
+            bit_info = self.bit_info
+            mol = Chem.MolFromSmiles(smi)
+        elif smi is None and self.smi is None:
+            raise ValueError("Cannot find molecule 'smi' string!")
+        else:
+            mol = Chem.MolFromSmiles(smi)
+            # get fp_dict for smi
+            bit_info = _generate_fp_dict(smi=smi, fp_type=self.fp_type, n_bits=self.n_bits, radius=self.radius,
+                                         max_path=self.max_path, chirality=self.chirality, **kwargs)
 
-        # Draw fingerprint bit. The tuple contains molecule, bit query, and bit information.
+        # draw fingerprint bit. The tuple contains molecule, bit query, and bit information.
         try:
             if self.fp_type == "morgan":
-                tuple_info = [(mol, bit, self.bit_info) for bit in bit_query]
+                tuple_info = [(mol, bit, bit_info) for bit in bit_id]
                 fig = Draw.DrawMorganBits(
                     tuple_info,
-                    molsPerRow=n_mols,
-                    legends=[str(f"Bit: {bit}") for bit in bit_query],
+                    molsPerRow=n_cols,
+                    legends=[str(f"Bit: {bit}") for bit in bit_id],
                 )
             elif self.fp_type == "rdkit":
-                tuple_info = [(mol, bit, self.bit_info) for bit in bit_query]
+                tuple_info = [(mol, bit, bit_info) for bit in bit_id]
                 fig = Draw.DrawRDKitBits(
                     tuple_info,
-                    molsPerRow=n_mols,
-                    legends=[str(f"Bit: {bit}") for bit in bit_query],
+                    molsPerRow=n_cols,
+                    legends=[str(f"Bit: {bit}") for bit in bit_id],
                 )
             else:
                 return "Only 'morgan' or 'rdkit' fingerprints are supported!"
@@ -326,40 +357,302 @@ class MolInspector:
         # wrapper method to draw bit
         def draw_bit(index):
             bit_query = index
-            return self.visualize_fp(bit_query=bit_query)
+            return self.visualize_fp(bit_id=bit_query)
 
         widgets.interact(draw_bit, index=dropdown)
 
-    @staticmethod
-    def _generate_fp(smi, fp_type, n_bits, radius, max_path, chirality, **kwargs):
-        """Generate fp"""
-        # Convert smiles to rdkit mol
+    # def highlight_bit(self, smi, bit_id, radius=2, fpSize=1024, format='svg', color='blue', **kwargs):
+    #
+    #     """
+    #     Highlights a specific Morgan fingerprint bit on a full molecule
+    #     and returns an image object that renders directly in Jupyter.
+    #
+    #     Args:
+    #         smiles (str): The SMILES string of the molecule.
+    #         bit_id (int): The ID of the fingerprint bit to highlight.
+    #         radius (int): Morgan fingerprint radius (default 2).
+    #         fpSize (int): Fingerprint vector size (default 1024).
+    #         format (str): 'svg' or 'png'.
+    #         **kwargs: Additional styling options for rdkit.Chem.Draw.MolDrawOptions
+    #
+    #     Returns:
+    #         IPython.display.SVG or PIL.Image: The image object.
+    #     """
+    #     # 1. Setup the molecule
+    #     mol = Chem.MolFromSmiles(smi)
+    #     if not mol:
+    #         print("Error: Could not parse SMILES.")
+    #         return None
+    #
+    #     # get fp_dict
+    #     bit_info = _generate_fp_dict(smi=smi, fp_type=fp_type, n_bits=n_bits, radius=radius, max_path=max_path,
+    #                                  chirality=chirality, **kwargs)
+    #
+    #     # 3. Check if bit exists
+    #     if bit_id not in bit_info:
+    #         print(f"Warning: Bit {bit_id} is not present in this molecule.")
+    #         return None
+    #
+    #     # 4. Extract atoms and bonds to highlight
+    #     hit_atoms = set()
+    #     hit_bonds = set()
+    #
+    #     for center_atom, bit_radius in bit_info[bit_id]:
+    #         if bit_radius == 0:
+    #             hit_atoms.add(center_atom)
+    #             continue
+    #
+    #         env_bonds = Chem.FindAtomEnvironmentOfRadiusN(mol, bit_radius, center_atom)
+    #         hit_bonds.update(env_bonds)
+    #
+    #         for bond_idx in env_bonds:
+    #             bond = mol.GetBondWithIdx(bond_idx)
+    #             hit_atoms.add(bond.GetBeginAtomIdx())
+    #             hit_atoms.add(bond.GetEndAtomIdx())
+    #
+    #     hit_atoms = list(hit_atoms)
+    #     hit_bonds = list(hit_bonds)
+    #
+    #     color = _convert_colors_to_rgba([color])[0]
+    #     print(color)
+    #
+    #     # --- SETUP CUSTOM STYLES ---
+    #     # Apply your preferred defaults, but allow kwargs to override them if passed
+    #     # kwargs["continuousHighlight"] = kwargs.get("continuousHighlight", False)
+    #     # kwargs["circleAtoms"] = kwargs.get("circleAtoms", False)
+    #     # kwargs["highlightColour"] = kwargs.get("highlightColour", color)
+    #     kwargs.setdefault("continuousHighlight", False)
+    #     kwargs.setdefault("circleAtoms", False)
+    #     # todo add color as param
+    #     kwargs.setdefault("highlightColour", color)  # Light blue color
+    #     kwargs.setdefault("highlightBondWidthMultiplier", 13)  # Thicker highlight lines
+    #
+    #     # Create the options object and dynamically apply all kwargs
+    #     opts = Draw.MolDrawOptions()
+    #     for key, value in kwargs.items():
+    #         if hasattr(opts, key):
+    #             setattr(opts, key, value)
+    #         else:
+    #             print(f"Notice: '{key}' is not a valid MolDrawOption and was ignored.")
+    #
+    #     # 5. Generate and return the requested image format
+    #     if format.lower() == 'png':
+    #         # MolToImage accepts a generic 'options' argument
+    #         return Draw.MolToImage(
+    #             mol,
+    #             highlightAtoms=hit_atoms,
+    #             highlightBonds=hit_bonds,
+    #             size=(400, 400),
+    #             options=opts
+    #         )
+    #
+    #     elif format.lower() == 'svg':
+    #         # Apply the options directly to the drawer
+    #         drawer = rdMolDraw2D.MolDraw2DSVG(400, 400)
+    #         drawer.SetDrawOptions(opts)
+    #         drawer.DrawMolecule(mol, highlightAtoms=hit_atoms, highlightBonds=hit_bonds)
+    #         drawer.FinishDrawing()
+    #         return SVG(drawer.GetDrawingText())
+    #
+    #     else:
+    #         print("Error: Format must be 'svg' or 'png'.")
+    #         return None
+
+    # def structure_heatmap_shap(  # pylint: disable=too-many-locals
+    #         explanation: SHAPFeatureAndAtomExplanation,
+    #         color: str | Colormap | tuple[RGBAtuple, RGBAtuple, RGBAtuple] | None = None,
+    #         width: int = 600,
+    #         height: int = 600,
+    #         color_limits: tuple[float, float] | None = None,
+    # ) -> Image.Image:
+    #     """Create an image of the molecular structure with SHAP values.
+    #
+    #     The image is a heatmap of the molecular structure, where the colors represent the
+    #     SHAP values of the substructure features in which the atoms are contained. These
+    #     values are calculated based on the feature weights and the feature vector.
+    #     In addition, the expected value for the prediction, the contribution of the present
+    #     and absent features, and the prediction are displayed.
+    #
+    #     Parameters
+    #     ----------
+    #     explanation: SHAPExplanation
+    #         The SHAP explanation.
+    #     color: str | Colormap | tuple[RGBAtuple, RGBAtuple, RGBAtuple] | None
+    #         The color map.
+    #     width: int
+    #         The width of the image in number of pixels.
+    #     height: int
+    #         The height of the image in number of pixels.
+    #     color_limits: tuple[float, float] | None
+    #         The color limits.
+    #
+    #     Raises
+    #     ------
+    #     ValueError
+    #         If the explanation does not contain feature weights.
+    #     ValueError
+    #         If the explanation does not contain feature vector.
+    #     ValueError
+    #         If the explanation does not contain expected value.
+    #     ValueError
+    #         If the explanation does not contain prediction.
+    #     ValueError
+    #         If the explanation does not contain molecule.
+    #     ValueError
+    #         If the explanation does not contain atom weights.
+    #     ValueError
+    #         If the prediction has more than 2 dimensions.
+    #     ValueError
+    #         If the feature weights have an unsupported shape.
+    #
+    #     Returns
+    #     -------
+    #     Image
+    #         The image as PNG.
+    #
+    #     """
+    #     if explanation.feature_weights is None:
+    #         raise ValueError("Explanation does not contain feature weights.")
+    #     if explanation.feature_vector is None:
+    #         raise ValueError("Explanation does not contain feature_vector.")
+    #     if explanation.expected_value is None:
+    #         raise ValueError("Explanation does not contain expected value.")
+    #     if explanation.prediction is None:
+    #         raise ValueError("Explanation does not contain prediction.")
+    #     if explanation.molecule is None:
+    #         raise ValueError("Explanation does not contain molecule.")
+    #     if explanation.atom_weights is None:
+    #         raise ValueError("Explanation does not contain atom weights.")
+    #
+    #     if explanation.prediction.ndim > 2:
+    #         raise ValueError(
+    #             "Unsupported shape for prediction. Maximum 2 dimension is supported.",
+    #         )
+    #
+    #     if explanation.feature_weights.ndim == 1:
+    #         feature_weights = explanation.feature_weights
+    #     elif explanation.feature_weights.ndim == 2:
+    #         feature_weights = explanation.feature_weights[:, 1]
+    #     else:
+    #         raise ValueError("Unsupported shape for feature weights.")
+    #
+    #     # calculate the sum of the SHAP values for present and absent features
+    #     sum_present_shap, sum_absent_shap = calc_present_and_absent_shap_contributions(
+    #         explanation.feature_vector,
+    #         feature_weights,
+    #     )
+    #
+    #     with plt.ioff():
+    #         drawer, _, _, normalizer, color_map = _structure_heatmap(
+    #             explanation.molecule,
+    #             explanation.atom_weights,
+    #             color=color,
+    #             width=width,
+    #             height=height,
+    #             color_limits=color_limits,
+    #         )
+    #         figure_bytes = drawer.GetDrawingText()
+    #         image_heatmap = to_png(figure_bytes)
+    #         image_array = np.array(image_heatmap)
+    #
+    #         fig, ax = plt.subplots(figsize=(8, 8))
+    #
+    #         im = ax.imshow(
+    #             image_array,
+    #             cmap=color_map,
+    #             norm=normalizer,
+    #         )
+    #         # remove ticks
+    #         ax.set_xticks([])
+    #         ax.set_yticks([])
+    #         # remove border
+    #         for spine in ax.spines.values():
+    #             spine.set_visible(False)
+    #
+    #         fig.colorbar(im, ax=ax, orientation="vertical", fraction=0.015, pad=0.0)
+    #
+    #         _add_shap_present_absent_features_text(
+    #             fig,
+    #             explanation,
+    #             sum_present_shap,
+    #             sum_absent_shap,
+    #         )
+    #
+    #         image = plt_to_pil(fig)
+    #         # clear the figure and memory
+    #         plt.close(fig)
+    #
+    #         # remove dpi info because it crashes ipython's display function
+    #         if "dpi" in image.info:
+    #             del image.info["dpi"]
+    #         # keep RDKit's image info
+    #         image.info.update(image_heatmap.info)
+    #
+    #     return image
+
+
+def _generate_fp_dict(smi, fp_type, n_bits, radius, max_path, chirality, **kwargs):
+    """Generate fp dictionary"""
+    # Convert smiles to rdkit mol
+    try:
+        mol = Chem.MolFromSmiles(smi)
+    except:
+        raise ValueError("SMILES input is not a valid SMILES string!")
+
+    # Generate molecular fingerprint
+    if fp_type == "morgan":
+        ao = AllChem.AdditionalOutput()
+        ao.CollectBitInfoMap()
+        fp_generator = rdFingerprintGenerator.GetMorganGenerator(radius=radius, fpSize=n_bits,
+                                                                 includeChirality=chirality)
+        fp_generator.GetFingerprint(mol, additionalOutput=ao)
+
+        # get bit info
+        bit_info = ao.GetBitInfoMap()
+        return bit_info
+    elif fp_type == "rdkit":
+        ao = AllChem.AdditionalOutput()
+        ao.CollectBitPaths()
+        fp_generator = rdFingerprintGenerator.GetRDKitFPGenerator(fpSize=n_bits, maxPath=max_path, **kwargs)
+        fp_generator.GetFingerprint(mol, additionalOutput=ao)
+        bit_info = ao.GetBitPaths()
+        return bit_info
+
+    else:
+        return f"Issue drawing {fp_type} bits!"
+
+
+def _convert_colors_to_rgba(color_list, bond=True, bubble=False):
+    """
+    Support function to convert color names or hex codes into RGB tuples for RDKit format.
+    :param color_list: list
+        List of colors. Can be color names or color hex codes.
+    :param bond: bool
+        Set the transparency of the bond highlights
+    :return:
+    """
+    rgba_colors = []
+
+    for color in color_list:
         try:
-            mol = Chem.MolFromSmiles(smi)
-        except:
-            raise ValueError("SMILES input is not a valid SMILES string!")
+            if bond is not True:
+                # Convert color name or hex to RGB tuple
+                rgb = mcolors.to_rgb(color)
+                # Add the corresponding transparency value (alpha)
+                rgba = rgb
+                rgba_colors.append(rgba)
+            else:
+                # Bond highlights must be less transparent.
+                # Adjusted to 0.5 instead of 0.2
+                # Convert color name or hex to RGB tuple
+                rgb = mcolors.to_rgb(color)
+                # Add the corresponding transparency value (alpha)
+                rgba = rgb
+                rgba_colors.append(rgba)
+        except ValueError:
+            print(f"Invalid color format: {color}")
 
-        # Generate molecular fingerprint
-        if fp_type == "morgan":
-            ao = AllChem.AdditionalOutput()
-            ao.CollectBitInfoMap()
-            fp_generator = rdFingerprintGenerator.GetMorganGenerator(radius=radius, fpSize=n_bits,
-                                                                     includeChirality=chirality)
-            fp_generator.GetFingerprint(mol, additionalOutput=ao)
-
-            # get bit info
-            bit_info = ao.GetBitInfoMap()
-            return bit_info
-        elif fp_type == "rdkit":
-            ao = AllChem.AdditionalOutput()
-            ao.CollectBitPaths()
-            fp_generator = rdFingerprintGenerator.GetRDKitFPGenerator(fpSize=n_bits, maxPath=max_path, **kwargs)
-            fp_generator.GetFingerprint(mol, additionalOutput=ao)
-            bit_info = ao.GetBitPaths()
-            return bit_info
-
-        else:
-            return f"Issue drawing {fp_type} bits!"
+    return rgba_colors
 
 
 if __name__ == "__main__":
