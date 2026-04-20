@@ -1,8 +1,7 @@
 # mol-inspector - Inspect Molecular ML Models Using SHAP
 [![mol-inspector](https://img.shields.io/pypi/v/mol-inspector.svg?label=mol-inspector&color=brightgreen)](https://pypi.org/project/mol-inspector/)
-[![Python versions](https://img.shields.io/pypi/pyversions/mol-inspector?style=flat&logo=python&logoColor=white)](https://pypi.org/project/mol-inspector/)[![PyPI - Python Version](https://img.shields.io/pypi/v/mol-inspector.svg)](https://pypi.org/project/mol-inspector/)
+[![Python Versions](https://img.shields.io/badge/python-3.11+-blue.svg?logo=python&logoColor=white)](https://pypi.org/project/mol-inspector/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellowgreen.svg)](https://opensource.org/licenses/MIT)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 This project is built on [SHAP](https://shap.readthedocs.io/en/latest/index.html) - a game theoretic approach to 
 explain the output of machine learning models with figures be generated using [Seaborn](https://seaborn.pydata.org). 
