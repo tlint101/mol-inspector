@@ -5,6 +5,7 @@ plot methods
 import warnings
 import pandas as pd
 import numpy as np
+from collections import defaultdict
 import seaborn as sns
 import matplotlib.pyplot as plt
 from IPython.display import SVG
@@ -123,11 +124,11 @@ class Plots:
                              palette=palette, **kwargs)
             plt.axvline(0.0, color='gray', linewidth=1, linestyle='--')  # line
         else:
-                combined = self._process_shap_values(shap_type="mean")
-                plot_data = combined.head(max_display)
-                # plot
-                ax = sns.barplot(data=plot_data, x=plot_data.columns[1], y=plot_data.columns[0], color=color[0],
-                                 **kwargs)
+            combined = self._process_shap_values(shap_type="mean")
+            plot_data = combined.head(max_display)
+            # plot
+            ax = sns.barplot(data=plot_data, x=plot_data.columns[1], y=plot_data.columns[0], color=color[0],
+                             **kwargs)
 
         # add label to bar
         label_list = []
@@ -275,9 +276,10 @@ class Plots:
         cbar.ax.tick_params(labelsize=13)
 
 
-class MolInspector:
+class MolInspector(Plots):
     def __init__(self, smi: str = None, fp_type: str = "morgan", n_bits: int = 2048, radius: int = 2,
                  max_path: int = 7, chirality: bool = False, **kwargs):
+        super().__init__(**kwargs)
         self.smi = smi
         self.fp_type = fp_type
         self.n_bits = n_bits
@@ -331,7 +333,7 @@ class MolInspector:
         return fig
 
     def highlight_bit(self, smi: Optional[str] = None, bit_id: Union[int, list] = None, format: str = 'png',
-                      color: str = 'yellowgreen', size: tuple = (300, 300), savepath: str = None, **kwargs):
+                      color: str = 'cadetblue', size: tuple = (300, 300), savepath: str = None, **kwargs):
         """
         Draw query molecule and highlight the corresponding fingerprint bit.
         :param smi: Optional[str]
@@ -486,138 +488,180 @@ class MolInspector:
 
         widgets.interact(draw_bit, index=dropdown)
 
-    # def structure_heatmap_shap(  # pylint: disable=too-many-locals
-    #         explanation: SHAPFeatureAndAtomExplanation,
-    #         color: str | Colormap | tuple[RGBAtuple, RGBAtuple, RGBAtuple] | None = None,
-    #         width: int = 600,
-    #         height: int = 600,
-    #         color_limits: tuple[float, float] | None = None,
-    # ) -> Image.Image:
-    #     """Create an image of the molecular structure with SHAP values.
-    #
-    #     The image is a heatmap of the molecular structure, where the colors represent the
-    #     SHAP values of the substructure features in which the atoms are contained. These
-    #     values are calculated based on the feature weights and the feature vector.
-    #     In addition, the expected value for the prediction, the contribution of the present
-    #     and absent features, and the prediction are displayed.
-    #
-    #     Parameters
-    #     ----------
-    #     explanation: SHAPExplanation
-    #         The SHAP explanation.
-    #     color: str | Colormap | tuple[RGBAtuple, RGBAtuple, RGBAtuple] | None
-    #         The color map.
-    #     width: int
-    #         The width of the image in number of pixels.
-    #     height: int
-    #         The height of the image in number of pixels.
-    #     color_limits: tuple[float, float] | None
-    #         The color limits.
-    #
-    #     Raises
-    #     ------
-    #     ValueError
-    #         If the explanation does not contain feature weights.
-    #     ValueError
-    #         If the explanation does not contain feature vector.
-    #     ValueError
-    #         If the explanation does not contain expected value.
-    #     ValueError
-    #         If the explanation does not contain prediction.
-    #     ValueError
-    #         If the explanation does not contain molecule.
-    #     ValueError
-    #         If the explanation does not contain atom weights.
-    #     ValueError
-    #         If the prediction has more than 2 dimensions.
-    #     ValueError
-    #         If the feature weights have an unsupported shape.
-    #
-    #     Returns
-    #     -------
-    #     Image
-    #         The image as PNG.
-    #
-    #     """
-    #     if explanation.feature_weights is None:
-    #         raise ValueError("Explanation does not contain feature weights.")
-    #     if explanation.feature_vector is None:
-    #         raise ValueError("Explanation does not contain feature_vector.")
-    #     if explanation.expected_value is None:
-    #         raise ValueError("Explanation does not contain expected value.")
-    #     if explanation.prediction is None:
-    #         raise ValueError("Explanation does not contain prediction.")
-    #     if explanation.molecule is None:
-    #         raise ValueError("Explanation does not contain molecule.")
-    #     if explanation.atom_weights is None:
-    #         raise ValueError("Explanation does not contain atom weights.")
-    #
-    #     if explanation.prediction.ndim > 2:
-    #         raise ValueError(
-    #             "Unsupported shape for prediction. Maximum 2 dimension is supported.",
-    #         )
-    #
-    #     if explanation.feature_weights.ndim == 1:
-    #         feature_weights = explanation.feature_weights
-    #     elif explanation.feature_weights.ndim == 2:
-    #         feature_weights = explanation.feature_weights[:, 1]
-    #     else:
-    #         raise ValueError("Unsupported shape for feature weights.")
-    #
-    #     # calculate the sum of the SHAP values for present and absent features
-    #     sum_present_shap, sum_absent_shap = calc_present_and_absent_shap_contributions(
-    #         explanation.feature_vector,
-    #         feature_weights,
-    #     )
-    #
-    #     with plt.ioff():
-    #         drawer, _, _, normalizer, color_map = _structure_heatmap(
-    #             explanation.molecule,
-    #             explanation.atom_weights,
-    #             color=color,
-    #             width=width,
-    #             height=height,
-    #             color_limits=color_limits,
-    #         )
-    #         figure_bytes = drawer.GetDrawingText()
-    #         image_heatmap = to_png(figure_bytes)
-    #         image_array = np.array(image_heatmap)
-    #
-    #         fig, ax = plt.subplots(figsize=(8, 8))
-    #
-    #         im = ax.imshow(
-    #             image_array,
-    #             cmap=color_map,
-    #             norm=normalizer,
-    #         )
-    #         # remove ticks
-    #         ax.set_xticks([])
-    #         ax.set_yticks([])
-    #         # remove border
-    #         for spine in ax.spines.values():
-    #             spine.set_visible(False)
-    #
-    #         fig.colorbar(im, ax=ax, orientation="vertical", fraction=0.015, pad=0.0)
-    #
-    #         _add_shap_present_absent_features_text(
-    #             fig,
-    #             explanation,
-    #             sum_present_shap,
-    #             sum_absent_shap,
-    #         )
-    #
-    #         image = plt_to_pil(fig)
-    #         # clear the figure and memory
-    #         plt.close(fig)
-    #
-    #         # remove dpi info because it crashes ipython's display function
-    #         if "dpi" in image.info:
-    #             del image.info["dpi"]
-    #         # keep RDKit's image info
-    #         image.info.update(image_heatmap.info)
-    #
-    #     return image
+    def structure_heatmap_shap(self, shap_values, mol_idx, smi='CCOc1ccc2nc(S(N)(=O)=O)sc2c1',
+                               color=['lightcoral', 'cadetblue'], num_feat: int = 2):
+        combined, feat_order = self._process_shap_values(shap_type="value", index=mol_idx)
+        # get top features
+        top_features = feat_order[:20]
+        combined = combined[combined["Feature"].isin(top_features)].copy()
+        # sort by top features
+        combined["Feature"] = pd.Categorical(combined["Feature"], categories=top_features, ordered=True)
+        plot_data = combined.sort_values("Feature")
+        # overwrite str color param
+        if not isinstance(color, list) or len(color) < 2:
+            raise ValueError("Must provide a list of colors or a list of two colors!")
 
+        # extract features
+        feats = plot_data.index.tolist()
+        feats = feats[:5]
+        feat_value = plot_data['SHAP value'].tolist()
+        feat_value = feat_value[:5]
+        print(feats)
+        print(feat_value)
+
+        img = self._highlight_bit_heatmap(
+            smi=smi,
+            bit_ids=feats,  # [957, 999, 893]
+            shap_values=feat_value,  # [0.0058, 0.0045, -0.0038]
+            colors=color,  # ['lightcoral', 'cadetblue']
+            format='png',
+        )
+
+        return img
+
+    def _highlight_bit_heatmap(self, smi: Optional[str] = None, bit_ids: list = None, shap_values: list = None,
+                               format: str = 'png', colors: list = ['lightcoral', 'cadetblue'],
+                               size: tuple = (400, 400), savepath: str = None, include_colorbar: bool = True, **kwargs):
+        """
+        Draw query molecule and highlight the corresponding fingerprint bits as a heatmap,
+        with an optional color bar.
+        """
+        if len(bit_ids) != len(shap_values):
+            raise ValueError("bit_ids and shap_values must be the same length.")
+
+        # pull bit information (assuming this method returns (query_smi, bit_info, mol))
+        _, bit_info, mol = self._check_smi_and_bit_id(smi, bit_ids, **kwargs)
+
+        # 1. Accumulate SHAP values for atoms and bonds
+        atom_weights = defaultdict(float)
+        bond_weights = defaultdict(float)
+
+        for bit, shap_val in zip(bit_ids, shap_values):
+            if bit not in bit_info:
+                warnings.warn(f"Bit {bit} is not present in this molecule.")
+                continue
+
+            for center_atom, bit_radius in bit_info[bit]:
+                if bit_radius == 0:
+                    atom_weights[center_atom] += shap_val
+                    continue
+
+                env_bonds = Chem.FindAtomEnvironmentOfRadiusN(mol, bit_radius, center_atom)
+                for bond_idx in env_bonds:
+                    bond = mol.GetBondWithIdx(bond_idx)
+                    bond_weights[bond_idx] += shap_val
+                    # Distribute the weight to the atoms connected by the bond
+                    atom_weights[bond.GetBeginAtomIdx()] += shap_val
+                    atom_weights[bond.GetEndAtomIdx()] += shap_val
+
+        if not atom_weights:
+            print("No bits were found. Returning original molecule.")
+            return Draw.MolToImage(mol, size=size)
+
+        # 2. Create a Colormap  #todo set color scale
+        # Map colors[1] (negative) -> White (0) -> colors[0] (positive)
+        cmap = mcolors.LinearSegmentedColormap.from_list(
+            "shap_cmap", [colors[1], "white", colors[0]]
+        )
+
+        # Find the maximum absolute SHAP value to center the colormap at 0
+        max_val = max(
+            max([abs(v) for v in atom_weights.values()] + [0]),
+            max([abs(v) for v in bond_weights.values()] + [0])
+        )
+
+        # Prevent division by zero if all SHAP values are exactly 0
+        if max_val == 0:
+            max_val = 1.0
+
+        norm = mcolors.Normalize(vmin=-max_val, vmax=max_val)
+
+        # 3. Generate color dictionaries for RDKit
+        atom_colors = {idx: cmap(norm(val)) for idx, val in atom_weights.items()}
+        bond_colors = {idx: cmap(norm(val)) for idx, val in bond_weights.items()}
+
+        # --- Draw Molecule ---
+        if format.lower() == 'png':
+            try:
+                drawer = rdMolDraw2D.MolDraw2DCairo(size[0], size[1])
+            except AttributeError:
+                raise ImportError("RDKit was not built with Cairo support. Please export as SVG instead.")
+        elif format.lower() == 'svg':
+            drawer = rdMolDraw2D.MolDraw2DSVG(size[0], size[1])
+        else:
+            raise ValueError("Format must be 'svg' or 'png'.")
+
+        opts = drawer.drawOptions()
+        opts.continuousHighlight = True
+        opts.highlightBondWidthMultiplier = 8
+        opts.clearBackground = True
+        opts.setBackgroundColour((1.0, 1.0, 1.0, 1.0))  # white background
+
+        for key, value in kwargs.items():
+            if hasattr(opts, key):
+                setattr(opts, key, value)
+
+        drawer.DrawMolecule(
+            mol,
+            highlightAtoms=list(atom_colors.keys()),
+            highlightAtomColors=atom_colors,
+            highlightBonds=list(bond_colors.keys()),
+            highlightBondColors=bond_colors
+        )
+        drawer.FinishDrawing()
+        img_data = drawer.GetDrawingText()
+
+        from io import BytesIO
+        from PIL import Image
+        from matplotlib.cm import ScalarMappable
+
+        # --- Image Processing & Color Bar Generation ---
+        if format.lower() == 'png':
+            mol_img = Image.open(BytesIO(img_data))
+
+            if include_colorbar:
+                # Generate the color bar image using Matplotlib
+                fig, ax = plt.subplots(figsize=(1.0, size[1] / 100), dpi=100)
+                sm = ScalarMappable(cmap=cmap, norm=norm)
+                sm.set_array([])
+
+                # Draw color bar taking up the full axis (cax)
+                cbar = fig.colorbar(sm, cax=ax)
+                cbar.set_label('SHAP Value', rotation=270, labelpad=15)
+
+                # Save the color bar to a buffer with a transparent background
+                cbar_buf = BytesIO()
+                plt.savefig(cbar_buf, format='png', bbox_inches='tight', transparent=True)
+                cbar_buf.seek(0)
+                cbar_img = Image.open(cbar_buf)
+                plt.close(fig)
+
+                # Create a new blank white canvas large enough for both
+                total_width = mol_img.width + cbar_img.width + 10  # 10px padding
+                max_height = max(mol_img.height, cbar_img.height)
+                combined_img = Image.new('RGB', (total_width, max_height), 'white')
+
+                # Paste the molecule and the color bar
+                combined_img.paste(mol_img, (0, (max_height - mol_img.height) // 2))
+
+                # Paste using cbar_img as its own transparency mask
+                combined_img.paste(cbar_img, (mol_img.width + 10, (max_height - cbar_img.height) // 2), cbar_img)
+
+                final_img = combined_img
+            else:
+                final_img = mol_img
+
+            if savepath:
+                final_img.save(savepath)
+
+            return final_img
+
+        elif format.lower() == 'svg':
+            # Native SVG combination is complex, so we just return the molecule for SVG.
+            if savepath:
+                with open(savepath, 'w') as f:
+                    f.write(img_data)
+            return img_data
 
 def _generate_fp_dict(smi, fp_type, n_bits, radius, max_path, chirality, **kwargs):
     """Generate fp dictionary"""
