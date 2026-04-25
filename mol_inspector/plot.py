@@ -114,15 +114,55 @@ class Plots:
             # sort by top features
             combined["Feature"] = pd.Categorical(combined["Feature"], categories=top_features, ordered=True)
             plot_data = combined.sort_values("Feature")
-            # overwrite str color param
+
+            # todo review code from lines 119 to 165
             if not isinstance(color, list) or len(color) < 2:
                 raise ValueError("Must provide a list of colors or a list of two colors!")
-            # assign colors to negative/positive values
-            palette = [color[0] if v < 0 else color[1] for v in plot_data[plot_data.columns[1]]]
-            # plot
-            ax = sns.barplot(data=plot_data, x=plot_data.columns[1], y=plot_data.columns[0], hue=plot_data.columns[0],
-                             palette=palette, **kwargs)
+
+            # Use matplotlib barh for precise control (mimics SHAP package behavior)
+            features = plot_data[plot_data.columns[0]].tolist()
+            shap_values_list = plot_data[plot_data.columns[1]].tolist()
+
+            # Create colors based on SHAP value sign
+            bar_colors = [color[0] if v < 0 else color[1] for v in shap_values_list]
+
+            # Draw horizontal bars using matplotlib (matches SHAP style)
+            ax.barh(range(len(features)), shap_values_list, color=bar_colors, height=0.8)
             plt.axvline(0.0, color='gray', linewidth=1, linestyle='--')  # line
+
+            # Set y-axis labels to feature names
+            ax.set_yticks(range(len(features)))
+            ax.set_yticklabels(features)
+
+            # Annotations are perfectly aligned since bar positions = enumerate indices
+            label_list = []
+            if label is True:
+                for i, value in enumerate(shap_values_list):
+                    plot_label = f"+{value:.3f}" if value > 0 else f"{value:.3f}"
+
+                    # shift labels based on sign value
+                    offset = 0.0001 * (1 if value >= 0 else -1)  # small shift
+                    ha_alignment = 'left' if value >= 0 else 'right'
+
+                    # bar position is exactly i, so annotation aligns perfectly
+                    ax.text(value + offset, i, plot_label, va='center', ha=ha_alignment)
+                    label_list.append(plot_label)
+
+                # increase plot border
+                if any("-" in x for x in label_list):
+                    min_val = plot_data[plot_data.columns[1]].min()
+                    max_val = plot_data[plot_data.columns[1]].max()
+                    range_padding = 0.3 * max(abs(min_val), abs(max_val))
+                    plt.xlim(min_val - range_padding if min_val < 0 else 0,
+                             max_val + range_padding if max_val > 0 else 0)
+                else:
+                    max_val = plot_data[plot_data.columns[1]].max()
+                    plt.xlim(0, max_val * 1.15)
+
+            ax.set_title("SHAP Feature Importance", fontsize=16)
+            ax.set_xlabel(plot_data.columns[1], fontsize=13, labelpad=10)
+            ax.set_ylabel(plot_data.columns[0], fontsize=13, labelpad=10)
+
         else:
             combined = self._process_shap_values(shap_type="mean")
             plot_data = combined.head(max_display)
@@ -130,36 +170,35 @@ class Plots:
             ax = sns.barplot(data=plot_data, x=plot_data.columns[1], y=plot_data.columns[0], color=color[0],
                              **kwargs)
 
-        # add label to bar
-        label_list = []
-        if label is True:
-            for i, (value, feature) in enumerate(zip(plot_data[plot_data.columns[1]], plot_data[plot_data.columns[0]])):
-                plot_label = f"+{value:.3f}" if value > 0 else f"{value:.3f}"
+            label_list = []
+            if label is True:
+                for i, (value, feature) in enumerate(zip(plot_data[plot_data.columns[1]], plot_data[plot_data.columns[0]])):
+                    plot_label = f"+{value:.3f}" if value > 0 else f"{value:.3f}"
 
-                # shift labels based on sign value
-                offset = 0.0001 * (1 if value >= 0 else -1)  # small shift
-                ha_alignment = 'left' if value >= 0 else 'right'
-                # set text
-                ax.text(value + offset, i, plot_label, va='center', ha=ha_alignment)
-                label_list.append(plot_label)
+                    # shift labels based on sign value
+                    offset = 0.0001 * (1 if value >= 0 else -1)  # small shift
+                    ha_alignment = 'left' if value >= 0 else 'right'
 
-            # increase plot boarder
-            # check for negative number
-            if any("-" in x for x in label_list):
-                min_val = plot_data[plot_data.columns[1]].min()
-                max_val = plot_data[plot_data.columns[1]].max()
-                range_padding = 0.3 * max(abs(min_val), abs(max_val))
-                plt.xlim(min_val - range_padding if min_val < 0 else 0,
-                         max_val + range_padding if max_val > 0 else 0)
-            else:
-                # if all positive
-                max_val = plot_data[plot_data.columns[1]].max()
-                plt.xlim(0, max_val * 1.15)
+                    # set text
+                    ax.text(value + offset, i, plot_label, va='center', ha=ha_alignment)
+                    label_list.append(plot_label)
 
-        # Customize fonts
-        ax.set_title("SHAP Feature Importance", fontsize=16)
-        ax.set_xlabel(plot_data.columns[1], fontsize=13, labelpad=10)
-        ax.set_ylabel(plot_data.columns[0], fontsize=13, labelpad=10)
+                # increase plot boarder
+                if any("-" in x for x in label_list):
+                    min_val = plot_data[plot_data.columns[1]].min()
+                    max_val = plot_data[plot_data.columns[1]].max()
+                    range_padding = 0.3 * max(abs(min_val), abs(max_val))
+                    plt.xlim(min_val - range_padding if min_val < 0 else 0,
+                             max_val + range_padding if max_val > 0 else 0)
+                else:
+                    # if all positive
+                    max_val = plot_data[plot_data.columns[1]].max()
+                    plt.xlim(0, max_val * 1.15)
+
+            # Customize fonts
+            ax.set_title("SHAP Feature Importance", fontsize=16)
+            ax.set_xlabel(plot_data.columns[1], fontsize=13, labelpad=10)
+            ax.set_ylabel(plot_data.columns[0], fontsize=13, labelpad=10)
         plt.tight_layout()
         plt.show()
         if savefig:
