@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from IPython.display import SVG
 from typing import Union, Optional
 import matplotlib.colors as mcolors
+from matplotlib.colors import LinearSegmentedColormap
 from rdkit import Chem
 from rdkit.Chem.Draw import rdMolDraw2D
 from rdkit.Chem import AllChem, Draw, rdMolDescriptors, rdFingerprintGenerator
@@ -31,8 +32,9 @@ class Plots:
         self.test_feats = test_feats
         self.dim_greater_than_2 = False
 
-    def summary_plot(self, max_display: int = 20, palette: str = "coolwarm", alpha: float = 0.6, size: int = 4,
-                     jitter: float = 0.2, figsize: tuple = (8, 8), savefig: str = None, **kwargs):
+    def summary_plot(self, max_display: int = 20, palette: Union[str, list] = ["cadetblue", "indianred"],
+                     alpha: float = 0.6, size: int = 4, jitter: float = 0.2, figsize: tuple = (8, 8),
+                     savefig: str = None, **kwargs):
         """
         Generate a summary plot of the mean SHAP value for the model output.
         :param max_display: int
@@ -79,7 +81,7 @@ class Plots:
         plt.close()
 
     def bar(self, mol_idx: int = None, max_display: int = 10,
-            color: Union[str, list[str]] = ["lightcoral", "cadetblue"], label: bool = True, figsize: tuple = (8, 8),
+            color: Union[str, list[str]] = ["cadetblue", "indianred"], label: bool = True, figsize: tuple = (8, 8),
             savefig: str = None, **kwargs):
         """
         Generate a bar plot of the mean SHAP values for the models. Data will be argued from largest to lowest, with
@@ -172,7 +174,8 @@ class Plots:
 
             label_list = []
             if label is True:
-                for i, (value, feature) in enumerate(zip(plot_data[plot_data.columns[1]], plot_data[plot_data.columns[0]])):
+                for i, (value, feature) in enumerate(
+                        zip(plot_data[plot_data.columns[1]], plot_data[plot_data.columns[0]])):
                     plot_label = f"+{value:.3f}" if value > 0 else f"{value:.3f}"
 
                     # shift labels based on sign value
@@ -205,8 +208,8 @@ class Plots:
             plt.savefig(savefig, dpi=300)
         plt.close()
 
-    def scatterplot(self, feature: str, palette: str = "coolwarm", figsize: tuple = (8, 8), savefig: str = None,
-                    **kwargs):
+    def scatterplot(self, feature: str, colors: Union[str, list] = ["cadetblue", "indianred"], figsize: tuple = (8, 8),
+                    savefig: str = None, **kwargs):
 
         shap_df = self._to_df(self.shap_values)  # SHAP values (DataFrame)
         data_df = self._to_df(self.shap_values, "data")  # Feature values (DataFrame)
@@ -219,10 +222,10 @@ class Plots:
         # plot
         fig, ax = plt.subplots(figsize=figsize)
         plt.grid(False)
-        ax = sns.scatterplot(data=df, x="Feature value", y="SHAP value", hue="Feature value", palette=palette,
+        ax = sns.scatterplot(data=df, x="Feature value", y="SHAP value", hue="Feature value", palette=colors,
                              edgecolor=None, **kwargs)
 
-        self._set_colorbar(ax, df, palette)
+        self._set_colorbar(ax, df, colors)
 
         plt.title(f"SHAP Values vs Input Value", fontsize=16)
         plt.xlabel(f"Input Value for {feature}", fontsize=13, labelpad=10)
@@ -303,7 +306,12 @@ class Plots:
         vmax = combined['Feature value'].max()
         norm = plt.Normalize(vmin=vmin, vmax=vmax)
         # apply palette
-        sm = plt.cm.ScalarMappable(cmap=palette, norm=norm)
+        if isinstance(palette, list):
+            cmap = LinearSegmentedColormap.from_list("custom_cmap", palette)
+        else:
+            # is a string is given
+            cmap = palette
+        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
         sm.set_array([])  # Required for matplotlib to render colorbar
         # add colorbar
         cbar = ax.figure.colorbar(sm, ax=ax, orientation='vertical', pad=0.02)
@@ -527,8 +535,8 @@ class MolInspector(Plots):
 
         widgets.interact(draw_bit, index=dropdown)
 
-    def structure_heatmap_shap(self, shap_values, mol_idx, smi='CCOc1ccc2nc(S(N)(=O)=O)sc2c1',
-                               color=['lightcoral', 'cadetblue'], num_feat: int = 2):
+    def structure_heatmap_shap(self, mol_idx, smi: str = None, colors: list = ['cadetblue', 'indianred'],
+                               num_feat: int = 2, savepath: str = None):
         combined, feat_order = self._process_shap_values(shap_type="value", index=mol_idx)
         # get top features
         top_features = feat_order[:20]
@@ -537,29 +545,25 @@ class MolInspector(Plots):
         combined["Feature"] = pd.Categorical(combined["Feature"], categories=top_features, ordered=True)
         plot_data = combined.sort_values("Feature")
         # overwrite str color param
-        if not isinstance(color, list) or len(color) < 2:
+        if not isinstance(colors, list) or len(colors) < 2:
             raise ValueError("Must provide a list of colors or a list of two colors!")
 
         # extract features
         feats = plot_data.index.tolist()
-        feats = feats[:5]
+        feats = feats[:num_feat]
         feat_value = plot_data['SHAP value'].tolist()
-        feat_value = feat_value[:5]
-        print(feats)
-        print(feat_value)
+        feat_value = feat_value[:num_feat]
 
-        img = self._highlight_bit_heatmap(
-            smi=smi,
-            bit_ids=feats,  # [957, 999, 893]
-            shap_values=feat_value,  # [0.0058, 0.0045, -0.0038]
-            colors=color,  # ['lightcoral', 'cadetblue']
-            format='png',
-        )
+        # # for debugging
+        # print(feats)
+        # print(feat_value)
 
+        img = self._highlight_bit_heatmap(smi=smi, bit_ids=feats, shap_values=feat_value, colors=colors, format='png',
+                                          savepath=savepath)
         return img
 
     def _highlight_bit_heatmap(self, smi: Optional[str] = None, bit_ids: list = None, shap_values: list = None,
-                               format: str = 'png', colors: list = ['lightcoral', 'cadetblue'],
+                               format: str = 'png', colors: list = ['cadetblue', 'indianred'],
                                size: tuple = (400, 400), savepath: str = None, include_colorbar: bool = True, **kwargs):
         """
         Draw query molecule and highlight the corresponding fingerprint bits as a heatmap,
@@ -603,14 +607,14 @@ class MolInspector(Plots):
             "shap_cmap", [colors[1], "white", colors[0]]
         )
 
-        # Find the maximum absolute SHAP value to center the colormap at 0
-        max_val = max(
-            max([abs(v) for v in atom_weights.values()] + [0]),
-            max([abs(v) for v in bond_weights.values()] + [0])
-        )
-
-        # Prevent division by zero if all SHAP values are exactly 0
-        if max_val == 0:
+        # Normalize to a fixed threshold (70th percentile) so colors are more intense
+        all_abs = [abs(v) for v in atom_weights.values()] + [abs(v) for v in bond_weights.values()]
+        if all_abs:
+            # Using 70th percentile to stretch the color intensity for more visible highlights
+            max_val = float(np.percentile(all_abs, 70)) if len(all_abs) > 1 else all_abs[0]
+            if max_val == 0:
+                max_val = 1.0
+        else:
             max_val = 1.0
 
         norm = mcolors.Normalize(vmin=-max_val, vmax=max_val)
@@ -632,7 +636,8 @@ class MolInspector(Plots):
 
         opts = drawer.drawOptions()
         opts.continuousHighlight = True
-        opts.highlightBondWidthMultiplier = 8
+        opts.highlightBondWidthMultiplier = 15
+        opts.highlightRadius = 0.3
         opts.clearBackground = True
         opts.setBackgroundColour((1.0, 1.0, 1.0, 1.0))  # white background
 
@@ -660,7 +665,8 @@ class MolInspector(Plots):
 
             if include_colorbar:
                 # Generate the color bar image using Matplotlib
-                fig, ax = plt.subplots(figsize=(1.0, size[1] / 100), dpi=100)
+                # Reduced width to 0.5 for a much thinner colorbar
+                fig, ax = plt.subplots(figsize=(0.5, size[1] / 100), dpi=100)
                 sm = ScalarMappable(cmap=cmap, norm=norm)
                 sm.set_array([])
 
@@ -682,16 +688,18 @@ class MolInspector(Plots):
 
                 # Paste the molecule and the color bar
                 combined_img.paste(mol_img, (0, (max_height - mol_img.height) // 2))
-
                 # Paste using cbar_img as its own transparency mask
                 combined_img.paste(cbar_img, (mol_img.width + 10, (max_height - cbar_img.height) // 2), cbar_img)
-
                 final_img = combined_img
             else:
                 final_img = mol_img
 
             if savepath:
-                final_img.save(savepath)
+                # If saving as PNG, ensure 300 DPI
+                if savepath.lower().endswith('.png'):
+                    final_img.save(savepath, dpi=300)
+                else:
+                    final_img.save(savepath)
 
             return final_img
 
@@ -701,6 +709,7 @@ class MolInspector(Plots):
                 with open(savepath, 'w') as f:
                     f.write(img_data)
             return img_data
+
 
 def _generate_fp_dict(smi, fp_type, n_bits, radius, max_path, chirality, **kwargs):
     """Generate fp dictionary"""
