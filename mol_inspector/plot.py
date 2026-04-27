@@ -80,9 +80,8 @@ class Plots:
             plt.savefig(savefig, dpi=300)
         plt.close()
 
-    def bar(self, mol_idx: int = None, max_display: int = 10,
-            color: Union[str, list[str]] = ["cadetblue", "indianred"], label: bool = True, figsize: tuple = (8, 8),
-            savefig: str = None, **kwargs):
+    def bar(self, mol_idx: int = None, max_display: int = 10, color: Union[str, list[str]] = ["cadetblue", "indianred"],
+            label: bool = True, figsize: tuple = (8, 8), savefig: str = None, **kwargs):
         """
         Generate a bar plot of the mean SHAP values for the models. Data will be argued from largest to lowest, with
         the top 10 features shown by default.
@@ -117,36 +116,35 @@ class Plots:
             combined["Feature"] = pd.Categorical(combined["Feature"], categories=top_features, ordered=True)
             plot_data = combined.sort_values("Feature")
 
-            # todo review code from lines 119 to 165
             if not isinstance(color, list) or len(color) < 2:
-                raise ValueError("Must provide a list of colors or a list of two colors!")
+                raise ValueError("Must provide a list of colors or a list containing two colors!")
 
-            # Use matplotlib barh for precise control (mimics SHAP package behavior)
+            # get features and shap values
             features = plot_data[plot_data.columns[0]].tolist()
             shap_values_list = plot_data[plot_data.columns[1]].tolist()
 
-            # Create colors based on SHAP value sign
+            # get color palette by SHAP values
             bar_colors = [color[0] if v < 0 else color[1] for v in shap_values_list]
 
-            # Draw horizontal bars using matplotlib (matches SHAP style)
+            # draw bars
             ax.barh(range(len(features)), shap_values_list, color=bar_colors, height=0.8)
             plt.axvline(0.0, color='gray', linewidth=1, linestyle='--')  # line
 
-            # Set y-axis labels to feature names
+            # set y-axis labels
             ax.set_yticks(range(len(features)))
             ax.set_yticklabels(features)
 
-            # Annotations are perfectly aligned since bar positions = enumerate indices
+            # plot annotations
             label_list = []
             if label is True:
                 for i, value in enumerate(shap_values_list):
                     plot_label = f"+{value:.3f}" if value > 0 else f"{value:.3f}"
 
                     # shift labels based on sign value
-                    offset = 0.0001 * (1 if value >= 0 else -1)  # small shift
+                    offset = 0.0001 * (1 if value >= 0 else -1)
                     ha_alignment = 'left' if value >= 0 else 'right'
 
-                    # bar position is exactly i, so annotation aligns perfectly
+                    # align annotation
                     ax.text(value + offset, i, plot_label, va='center', ha=ha_alignment)
                     label_list.append(plot_label)
 
@@ -179,10 +177,10 @@ class Plots:
                     plot_label = f"+{value:.3f}" if value > 0 else f"{value:.3f}"
 
                     # shift labels based on sign value
-                    offset = 0.0001 * (1 if value >= 0 else -1)  # small shift
+                    offset = 0.0001 * (1 if value >= 0 else -1)
                     ha_alignment = 'left' if value >= 0 else 'right'
 
-                    # set text
+                    # align annotation
                     ax.text(value + offset, i, plot_label, va='center', ha=ha_alignment)
                     label_list.append(plot_label)
 
@@ -194,14 +192,14 @@ class Plots:
                     plt.xlim(min_val - range_padding if min_val < 0 else 0,
                              max_val + range_padding if max_val > 0 else 0)
                 else:
-                    # if all positive
                     max_val = plot_data[plot_data.columns[1]].max()
                     plt.xlim(0, max_val * 1.15)
 
-            # Customize fonts
+            # plot labels
             ax.set_title("SHAP Feature Importance", fontsize=16)
             ax.set_xlabel(plot_data.columns[1], fontsize=13, labelpad=10)
             ax.set_ylabel(plot_data.columns[0], fontsize=13, labelpad=10)
+
         plt.tight_layout()
         plt.show()
         if savefig:
@@ -601,13 +599,10 @@ class MolInspector(Plots):
             print("No bits were found. Returning original molecule.")
             return Draw.MolToImage(mol, size=size)
 
-        # 2. Create a Colormap  #todo set color scale
-        # Map colors[1] (negative) -> White (0) -> colors[0] (positive)
-        cmap = mcolors.LinearSegmentedColormap.from_list(
-            "shap_cmap", [colors[1], "white", colors[0]]
-        )
+        # create a Colormap
+        cmap = mcolors.LinearSegmentedColormap.from_list("shap_cmap", [colors[1], "white", colors[0]])
 
-        # Normalize to a fixed threshold (70th percentile) so colors are more intense
+        # normalize threshold to give colors better intensity
         all_abs = [abs(v) for v in atom_weights.values()] + [abs(v) for v in bond_weights.values()]
         if all_abs:
             # Using 70th percentile to stretch the color intensity for more visible highlights
@@ -619,11 +614,11 @@ class MolInspector(Plots):
 
         norm = mcolors.Normalize(vmin=-max_val, vmax=max_val)
 
-        # 3. Generate color dictionaries for RDKit
+        # generate color dictionaries
         atom_colors = {idx: cmap(norm(val)) for idx, val in atom_weights.items()}
         bond_colors = {idx: cmap(norm(val)) for idx, val in bond_weights.items()}
 
-        # --- Draw Molecule ---
+        # draw molecule
         if format.lower() == 'png':
             try:
                 drawer = rdMolDraw2D.MolDraw2DCairo(size[0], size[1])
@@ -659,43 +654,40 @@ class MolInspector(Plots):
         from PIL import Image
         from matplotlib.cm import ScalarMappable
 
-        # --- Image Processing & Color Bar Generation ---
+        # img process and cbar
         if format.lower() == 'png':
             mol_img = Image.open(BytesIO(img_data))
 
+            # generate cbar
             if include_colorbar:
-                # Generate the color bar image using Matplotlib
-                # Reduced width to 0.5 for a much thinner colorbar
                 fig, ax = plt.subplots(figsize=(0.5, size[1] / 100), dpi=100)
                 sm = ScalarMappable(cmap=cmap, norm=norm)
                 sm.set_array([])
-
-                # Draw color bar taking up the full axis (cax)
                 cbar = fig.colorbar(sm, cax=ax)
                 cbar.set_label('SHAP Value', rotation=270, labelpad=15)
 
-                # Save the color bar to a buffer with a transparent background
+                # save cbar to buffer with transparent background
                 cbar_buf = BytesIO()
                 plt.savefig(cbar_buf, format='png', bbox_inches='tight', transparent=True)
                 cbar_buf.seek(0)
                 cbar_img = Image.open(cbar_buf)
                 plt.close(fig)
 
-                # Create a new blank white canvas large enough for both
+                # blank canvas for both
                 total_width = mol_img.width + cbar_img.width + 10  # 10px padding
                 max_height = max(mol_img.height, cbar_img.height)
                 combined_img = Image.new('RGB', (total_width, max_height), 'white')
 
-                # Paste the molecule and the color bar
+                # add mol and cbar
                 combined_img.paste(mol_img, (0, (max_height - mol_img.height) // 2))
-                # Paste using cbar_img as its own transparency mask
+                # cbar as own transparency mask
                 combined_img.paste(cbar_img, (mol_img.width + 10, (max_height - cbar_img.height) // 2), cbar_img)
                 final_img = combined_img
             else:
                 final_img = mol_img
 
+            # if png
             if savepath:
-                # If saving as PNG, ensure 300 DPI
                 if savepath.lower().endswith('.png'):
                     final_img.save(savepath, dpi=300)
                 else:
@@ -703,8 +695,8 @@ class MolInspector(Plots):
 
             return final_img
 
+        # if snv
         elif format.lower() == 'svg':
-            # Native SVG combination is complex, so we just return the molecule for SVG.
             if savepath:
                 with open(savepath, 'w') as f:
                     f.write(img_data)
