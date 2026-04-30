@@ -8,13 +8,12 @@ import numpy as np
 from collections import defaultdict
 import seaborn as sns
 import matplotlib.pyplot as plt
-from IPython.display import SVG
 from typing import Union, Optional
 import matplotlib.colors as mcolors
 from matplotlib.colors import LinearSegmentedColormap
 from rdkit import Chem
 from rdkit.Chem.Draw import rdMolDraw2D
-from rdkit.Chem import AllChem, Draw, rdMolDescriptors, rdFingerprintGenerator
+from rdkit.Chem import AllChem, Draw, rdFingerprintGenerator
 
 
 class Plots:
