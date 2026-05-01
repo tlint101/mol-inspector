@@ -321,9 +321,10 @@ class Plots:
 
 
 class MolInspector(Plots):
-    def __init__(self, smi: str = None, fp_type: str = "morgan", n_bits: int = 2048, radius: int = 2,
-                 max_path: int = 7, chirality: bool = False, **kwargs):
-        super().__init__(**kwargs)
+    def __init__(self, shap_values, train_feats: Union[np.ndarray, pd.DataFrame],
+                 test_feats: Union[np.ndarray, pd.DataFrame], smi: str = None, fp_type: str = "morgan",
+                 n_bits: int = 2048, radius: int = 2, max_path: int = 7, chirality: bool = False, **kwargs):
+        super().__init__(shap_values=shap_values, train_feats=train_feats, test_feats=test_feats)
         self.smi = smi
         self.fp_type = fp_type
         self.n_bits = n_bits
